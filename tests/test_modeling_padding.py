@@ -125,6 +125,16 @@ class VocabularyModel:
         return self.output_embeddings
 
 
+@pytest.mark.parametrize("pad_token_id", [None, True, -1, 2.0, "2"])
+def test_scoring_requires_an_exact_nonnegative_pad_token_id(pad_token_id) -> None:
+    tokenizer = VocabularyTokenizer()
+    tokenizer.pad_token_id = pad_token_id
+    with pytest.raises(
+        ValueError, match="tokenizer pad_token_id must be a nonnegative integer"
+    ):
+        score_class_codes(None, tokenizer, ["synthetic article"])
+
+
 def test_model_and_tokenizer_vocabulary_contract_accepts_aligned_ids() -> None:
     assert validate_model_tokenizer_vocabulary(
         VocabularyModel(), VocabularyTokenizer()

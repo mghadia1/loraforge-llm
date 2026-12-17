@@ -5,6 +5,7 @@ import pytest
 
 from loraforge.collate import (
     LABEL_IGNORE_INDEX,
+    SupervisedCollator,
     build_supervised_features,
     pad_batch,
     supervised_loss_reference,
@@ -58,6 +59,17 @@ def test_collator_rejects_empty_and_ragged_batches() -> None:
         pad_batch(
             [{"input_ids": [1, 2], "attention_mask": [1, 1], "labels": [-100]}], pad_token_id=2
         )
+
+
+@pytest.mark.parametrize("pad_token_id", [None, True, -1, 2.0, "2"])
+def test_collators_require_an_exact_nonnegative_pad_token_id(pad_token_id) -> None:
+    features = [
+        {"input_ids": [1, 2], "attention_mask": [1, 1], "labels": [-100, 2]}
+    ]
+    with pytest.raises(ValueError, match="pad_token_id must be a nonnegative integer"):
+        pad_batch(features, pad_token_id=pad_token_id)
+    with pytest.raises(ValueError, match="pad_token_id must be a nonnegative integer"):
+        SupervisedCollator(pad_token_id)
 
 
 def test_padding_tokens_never_contribute_to_the_loss() -> None:

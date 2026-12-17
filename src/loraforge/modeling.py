@@ -187,19 +187,25 @@ def score_class_codes(
             f"{len(too_long)} prompts exceed frozen max_length={max_length}; "
             "do not silently truncate evaluation text"
         )
+    pad_token_id = getattr(tokenizer, "pad_token_id", None)
+    if (
+        isinstance(pad_token_id, bool)
+        or not isinstance(pad_token_id, Integral)
+        or pad_token_id < 0
+    ):
+        raise ValueError("tokenizer pad_token_id must be a nonnegative integer")
+    pad_token_id = int(pad_token_id)
 
     import torch
 
     code_ids = torch.tensor(class_code_token_ids(tokenizer), device=model.device)
-    if tokenizer.pad_token_id is None:
-        raise ValueError("tokenizer has no pad token ID")
     last_logit_kwargs = resolve_last_logit_kwargs(model)
     chunks = []
     model.eval()
     with torch.inference_mode():
         for start in range(0, len(token_rows), batch_size):
             padded = _left_pad_token_rows(
-                token_rows[start : start + batch_size], int(tokenizer.pad_token_id)
+                token_rows[start : start + batch_size], pad_token_id
             )
             encoded = {
                 key: torch.tensor(value, device=model.device)
