@@ -16,9 +16,9 @@ direct chat-template tokenization exactly matches encoding the rendered prompt
 used to derive those contextual IDs; a tokenizer-library drift cannot silently
 make scoring use a different token context. The prompt itself is tokenized
 directly, avoiding a duplicated beginning-of-sequence token. Every prompt,
-class-code, and EOS token ID must be an exact nonnegative integer; boolean,
-fractional, and negative aliases are rejected instead of being silently
-coerced to different vocabulary indices.
+class-code, EOS, and padding token ID must be an exact nonnegative integer;
+boolean, fractional, string, and negative aliases are rejected instead of being
+silently coerced to different vocabulary indices.
 Prompt construction rejects booleans and other non-integer label aliases, and
 the scorer validates nonempty input plus positive integer batch/length controls
 before importing Torch or touching a model.

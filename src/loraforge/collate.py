@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from numbers import Integral
 from typing import Any, Sequence
 
 import numpy as np
@@ -11,6 +12,12 @@ from .prompts import encode_supervised_example
 
 
 LABEL_IGNORE_INDEX = -100
+
+
+def _require_pad_token_id(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, Integral) or value < 0:
+        raise ValueError("pad_token_id must be a nonnegative integer")
+    return int(value)
 
 
 def build_supervised_features(
@@ -37,6 +44,7 @@ def pad_batch(
     """Right-pad a batch: inputs with the pad ID, labels with -100, mask with 0."""
     if not features:
         raise ValueError("cannot collate an empty batch")
+    pad_token_id = _require_pad_token_id(pad_token_id)
     width = max(len(item["input_ids"]) for item in features)
     batch: dict[str, list[list[int]]] = {"input_ids": [], "attention_mask": [], "labels": []}
     for item in features:
@@ -54,9 +62,7 @@ class SupervisedCollator:
     """Torch collator wrapping :func:`pad_batch`; padded labels never reach the loss."""
 
     def __init__(self, pad_token_id: int):
-        if pad_token_id is None:
-            raise ValueError("tokenizer must expose a pad token id")
-        self.pad_token_id = int(pad_token_id)
+        self.pad_token_id = _require_pad_token_id(pad_token_id)
 
     def __call__(self, features: Sequence[dict[str, list[int]]]):
         import torch
