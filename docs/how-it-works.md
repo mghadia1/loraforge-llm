@@ -128,6 +128,10 @@ boundary merely to fail during scoring.
 
 ## Training the two frozen epochs
 
+The fresh T4 notebook clones `main` into a new directory each time setup runs
+and prints the checkout path and Git commit before installing dependencies.
+Earlier checkouts and their run outputs stay in their original directories.
+
 The fresh T4 notebook starts training through the public `loraforge train`
 command with an explicit `configs/experiment.json` path. That makes the
 canonical, fully typed config the notebook's protocol source and keeps the CLI's
