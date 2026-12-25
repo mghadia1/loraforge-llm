@@ -198,9 +198,9 @@ def main() -> int:
         return 0
 
     if args.command == "verify":
-        from .final_test import verify_final_report
+        from .final_test import FINAL_REPORT, verify_final_report
         from .intervals import INTERVALS_REPORT, verify_intervals
-        from .provenance import read_json
+        from .provenance import EvidenceError, read_json
         from .selection import (
             TRAINING_REPORT,
             training_report_config,
@@ -210,14 +210,10 @@ def main() -> int:
         checked = {}
         root = Path(args.root)
         training_path = root / TRAINING_REPORT
-        final_path = root / "outputs/final-test-report.json"
-        intervals_path = root / INTERVALS_REPORT
-        verification_paths = (
-            (training_path,)
-            if args.training_only
-            else (training_path, final_path, intervals_path)
-        )
-        if not any(path.exists() for path in verification_paths):
+        check_final = not args.training_only and (root / FINAL_REPORT).exists()
+        check_intervals = not args.training_only and (root / INTERVALS_REPORT).exists()
+        needs_test = check_final or check_intervals
+        if not training_path.exists() and not needs_test:
             raise SystemExit("nothing to verify: no training or final-test report exists yet")
 
         # Dataset loading validates split size, ontology, leakage, and the ordered
@@ -225,9 +221,11 @@ def main() -> int:
         # stage used to request the same pinned cache up to six times.
         training_report = read_json(training_path)
         report_config = training_report_config(training_report)
-        needs_test = not args.training_only and (
-            final_path.exists() or intervals_path.exists()
-        )
+        if needs_test and report_config.test_evaluations_allowed == 0:
+            raise EvidenceError(
+                "publisher-test artifacts conflict with this validation-only run; "
+                "use verify --training-only to check its training evidence"
+            )
         bundle = load_dataset(
             allow_test=needs_test,
             config=report_config.data,
@@ -236,25 +234,24 @@ def main() -> int:
         test = bundle.require_test() if needs_test else None
         test_labels = test.labels if test is not None else None
 
-        if training_path.exists():
-            selected = verify_training_report(
-                training_report,
-                root=root,
-                labels=validation_labels,
-                verify_adapters=not args.reports_only,
-            )
-            checked["training_report"] = {
-                "verified": True,
-                "selected_epoch": selected["epoch"],
-                "adapter_files_verified": not args.reports_only,
-            }
-        if final_path.exists() and not args.training_only:
+        selected = verify_training_report(
+            training_report,
+            root=root,
+            labels=validation_labels,
+            verify_adapters=not args.reports_only,
+        )
+        checked["training_report"] = {
+            "verified": True,
+            "selected_epoch": selected["epoch"],
+            "adapter_files_verified": not args.reports_only,
+        }
+        if check_final:
             checked["final_test_report"] = verify_final_report(
                 root=root,
                 validation_labels=validation_labels,
                 test_split=test,
             )
-        if intervals_path.exists() and not args.training_only:
+        if check_intervals:
             checked["test_intervals"] = verify_intervals(root=root, labels=test_labels)
         print(json.dumps(checked, indent=2))
         return 0

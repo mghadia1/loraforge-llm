@@ -19,11 +19,13 @@ def one_row_split(name: str, label: int) -> Split:
     )
 
 
-def write_report_markers(root, *, with_test: bool) -> None:
+def write_report_markers(root, *, with_test: bool, test_budget: int = 1) -> None:
     outputs = root / "outputs"
     outputs.mkdir()
+    config = default_config().to_dict()
+    config["test_evaluations_allowed"] = test_budget
     (outputs / "training-report.json").write_text(
-        json.dumps({"config": default_config().to_dict()}), encoding="utf-8"
+        json.dumps({"config": config}), encoding="utf-8"
     )
     if with_test:
         (outputs / "final-test-report.json").write_text("{}", encoding="utf-8")
@@ -77,10 +79,14 @@ def test_verify_loads_the_pinned_dataset_once_for_every_report(
     assert set(output) == {"training_report", "final_test_report", "test_intervals"}
 
 
-def test_training_only_verification_keeps_the_test_split_locked(
-    tmp_path, monkeypatch, capsys
+@pytest.mark.parametrize(
+    ("command_flags", "test_budget", "with_test"),
+    [(["--training-only"], 1, True), (["--training-only"], 0, True), ([], 0, False)],
+)
+def test_verification_keeps_the_test_split_locked(
+    tmp_path, monkeypatch, capsys, command_flags, test_budget, with_test
 ) -> None:
-    write_report_markers(tmp_path, with_test=True)
+    write_report_markers(tmp_path, with_test=with_test, test_budget=test_budget)
     bundle = DatasetBundle(
         train=one_row_split("train", 0),
         validation=one_row_split("validation", 1),
@@ -89,6 +95,11 @@ def test_training_only_verification_keeps_the_test_split_locked(
 
     def fake_load_dataset(*, allow_test, config):
         allowed.append(allow_test)
+        if not with_test:
+            # Artifacts arriving after the scope was chosen must not trigger a
+            # second, standalone verifier that can load publisher test.
+            (tmp_path / "outputs/final-test-report.json").write_text("{}", encoding="utf-8")
+            (tmp_path / INTERVALS_REPORT).write_text("{}", encoding="utf-8")
         return bundle
 
     monkeypatch.setattr(cli, "load_dataset", fake_load_dataset)
@@ -107,7 +118,7 @@ def test_training_only_verification_keeps_the_test_split_locked(
     monkeypatch.setattr(
         sys,
         "argv",
-        ["loraforge", "verify", "--root", str(tmp_path), "--training-only"],
+        ["loraforge", "verify", "--root", str(tmp_path), *command_flags],
     )
 
     assert cli.main() == 0
@@ -120,6 +131,25 @@ def test_training_only_verification_keeps_the_test_split_locked(
             "adapter_files_verified": True,
         }
     }
+
+
+@pytest.mark.parametrize("test_artifact", ["outputs/final-test-report.json", INTERVALS_REPORT])
+def test_verify_rejects_test_artifacts_for_validation_only_runs(
+    tmp_path, monkeypatch, test_artifact
+) -> None:
+    write_report_markers(tmp_path, with_test=False, test_budget=0)
+    (tmp_path / test_artifact).write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        cli,
+        "load_dataset",
+        lambda **kwargs: pytest.fail("validation-only run reached dataset loading"),
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["loraforge", "verify", "--root", str(tmp_path), "--reports-only"]
+    )
+
+    with pytest.raises(EvidenceError, match="validation-only.*--training-only"):
+        cli.main()
 
 
 def test_verify_rejects_a_malformed_embedded_config_before_loading_data(
