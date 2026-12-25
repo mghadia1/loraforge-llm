@@ -236,6 +236,9 @@ An explicit `verify --training-only` scope ignores existing final-test and
 interval artifacts, loads publisher train only, and verifies the validation
 metrics, checkpoint selection, and adapter manifests without requesting the
 publisher test split.
+For runs with a zero test budget, full `verify` rejects a final report or test
+intervals before any dataset load. Use `verify --training-only` to verify the
+training evidence in those directories.
 `compare-runs --strict` applies that same reports-only training verification to
 each run against its own evidence root before it emits a comparison. It also
 reconstructs both validation selections from the pinned publisher-train split
