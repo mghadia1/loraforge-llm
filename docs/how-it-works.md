@@ -303,10 +303,11 @@ counts, and McNemar statistics. The continuity correction clamps equal fixed
 and broken counts to a zero chi-square rather than squaring a negative adjusted
 difference. Bootstrap resample counts and seeds must be exact integers rather
 than coercible boolean or floating-point aliases, and alpha must be a finite
-number strictly between zero and one. Standalone interval commands also require
-an exact integer one-run count and a fully typed embedded config before any
-dataset load. Extremely small p-values carry a scientific string so float
-underflow can never turn them into a false zero.
+number strictly between zero and one. Interval generation and verification
+require a report that records one completed evaluation and whose embedded
+config permits one publisher-test evaluation. Both checks run before any dataset
+load or use of caller-supplied labels. Extremely small p-values carry a
+scientific string so float underflow can never turn them into a false zero.
 
 ## The one test evaluation
 

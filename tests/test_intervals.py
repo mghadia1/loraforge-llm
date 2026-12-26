@@ -1,14 +1,21 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from sklearn.metrics import f1_score
 
+from loraforge.config import default_config
 from loraforge.intervals import (
+    INTERVALS_REPORT,
+    SOURCE_REPORT,
     bootstrap_delta,
+    build_intervals,
     macro_f1,
     mcnemar,
     paired_disagreement,
+    verify_intervals,
 )
 
 
@@ -173,7 +180,7 @@ def make_final_test_report(tmp_path, base, tuned, labels):
         }
     write_json(
         {
-            "config": {"data": {}},
+            "config": default_config().to_dict(),
             "test_evaluated": True,
             "test_evaluations_run": 1,
             "test_label_sha256": sha256_labels(list(labels)),
@@ -183,25 +190,58 @@ def make_final_test_report(tmp_path, base, tuned, labels):
     )
 
 
-def test_intervals_round_trip_and_spend_no_test_budget(tmp_path) -> None:
-    from loraforge.intervals import build_intervals, verify_intervals
-
+def test_intervals_round_trip_and_spend_no_test_budget(tmp_path, monkeypatch) -> None:
     labels = LABELS
     base = predictions_with_accuracy(labels, 220, seed=7)
     tuned = predictions_with_accuracy(labels, 370, seed=8)
     make_final_test_report(tmp_path, base, tuned, labels)
 
-    built = build_intervals(root=tmp_path, labels=list(labels))
+    def load_synthetic_test(*, allow_test, config):
+        assert allow_test is True
+        assert config == default_config().data
+        return SimpleNamespace(require_test=lambda: SimpleNamespace(labels=labels.tolist()))
+
+    monkeypatch.setattr("loraforge.data.load_dataset", load_synthetic_test)
+    built = build_intervals(root=tmp_path)
     assert built["new_test_evaluations"] == 0
     assert built["bootstrap"]["delta"]["ci_lower"] > 0
-    assert verify_intervals(root=tmp_path, labels=list(labels))["verified"] is True
+    assert verify_intervals(root=tmp_path)["verified"] is True
+
+
+@pytest.mark.parametrize("entry_point", [build_intervals, verify_intervals])
+@pytest.mark.parametrize("supply_labels", [False, True])
+def test_interval_entry_points_reject_validation_only_reports(
+    tmp_path, monkeypatch, entry_point, supply_labels
+) -> None:
+    from loraforge.provenance import EvidenceError, read_json, sha256_file, write_json
+
+    labels = LABELS.tolist()
+    base = predictions_with_accuracy(LABELS, 220, seed=14)
+    tuned = predictions_with_accuracy(LABELS, 370, seed=15)
+    make_final_test_report(tmp_path, base, tuned, labels)
+    stored = build_intervals(root=tmp_path, labels=labels)
+
+    source_path = tmp_path / SOURCE_REPORT
+    report = read_json(source_path)
+    report["config"]["test_evaluations_allowed"] = 0
+    write_json(report, source_path)
+    stored["source_report_sha256"] = sha256_file(source_path)
+    intervals_path = tmp_path / INTERVALS_REPORT
+    write_json(stored, intervals_path)
+    monkeypatch.setattr(
+        "loraforge.data.load_dataset",
+        lambda **kwargs: pytest.fail("intervals requested publisher test for a zero-budget config"),
+    )
+
+    with pytest.raises(EvidenceError, match="validation-only"):
+        entry_point(root=tmp_path, labels=labels if supply_labels else None)
+    assert read_json(intervals_path) == stored
 
 
 @pytest.mark.parametrize("replacement", [True, 1.0])
 def test_interval_entry_points_require_an_exact_integer_test_count(
     tmp_path, replacement
 ) -> None:
-    from loraforge.intervals import build_intervals, verify_intervals
     from loraforge.provenance import EvidenceError, read_json, sha256_file, write_json
 
     labels = LABELS
@@ -230,7 +270,6 @@ def test_interval_entry_points_require_an_exact_integer_test_count(
 
 
 def test_edited_confidence_interval_is_rejected(tmp_path) -> None:
-    from loraforge.intervals import INTERVALS_REPORT, build_intervals, verify_intervals
     from loraforge.provenance import EvidenceError, read_json, write_json
 
     labels = LABELS
@@ -247,7 +286,6 @@ def test_edited_confidence_interval_is_rejected(tmp_path) -> None:
 
 
 def test_edited_paired_counts_are_rejected(tmp_path) -> None:
-    from loraforge.intervals import INTERVALS_REPORT, build_intervals, verify_intervals
     from loraforge.provenance import EvidenceError, read_json, write_json
 
     labels = LABELS
@@ -276,7 +314,6 @@ def test_edited_paired_counts_are_rejected(tmp_path) -> None:
 def test_every_headline_interval_claim_is_verified(
     tmp_path, path, replacement, message
 ) -> None:
-    from loraforge.intervals import INTERVALS_REPORT, build_intervals, verify_intervals
     from loraforge.provenance import EvidenceError, read_json, write_json
 
     labels = LABELS
@@ -296,7 +333,6 @@ def test_every_headline_interval_claim_is_verified(
 
 
 def test_intervals_are_bound_to_the_exact_final_report(tmp_path) -> None:
-    from loraforge.intervals import build_intervals, verify_intervals
     from loraforge.provenance import EvidenceError, read_json, write_json
 
     labels = LABELS
@@ -315,7 +351,6 @@ def test_intervals_are_bound_to_the_exact_final_report(tmp_path) -> None:
 
 
 def test_swapped_logits_file_is_rejected_by_prediction_hash(tmp_path) -> None:
-    from loraforge.intervals import build_intervals
     from loraforge.provenance import EvidenceError
 
     labels = LABELS

@@ -16,6 +16,7 @@ from typing import Any
 
 import numpy as np
 
+from .config import config_from_dict
 from .data import CLASS_NAMES
 from .metrics import softmax
 from .provenance import (
@@ -254,24 +255,12 @@ def build_intervals(
 ) -> dict[str, Any]:
     """Write schema-v2 intervals from the existing frozen final test report."""
     root = Path(root)
-    report = read_json(root / "outputs/final-test-report.json")
+    report = read_json(root / SOURCE_REPORT)
     if resamples != DEFAULT_RESAMPLES or seed != DEFAULT_SEED:
         raise EvidenceError(
             "published intervals use the frozen 2,000-resample, seed-73 protocol"
         )
-    _require_single_test_evaluation(report)
-    if labels is None:
-        from .config import config_from_dict
-        from .data import load_dataset
-
-        try:
-            config = config_from_dict(report.get("config"))
-        except (TypeError, ValueError) as error:
-            raise EvidenceError(
-                f"final report config does not match the typed experiment schema: {error}"
-            ) from error
-        bundle = load_dataset(allow_test=True, config=config.data)
-        labels = bundle.require_test().labels
+    labels = _interval_test_labels(report, labels)
     if sha256_labels(labels) != report["test_label_sha256"]:
         raise EvidenceError("test labels no longer match the final report")
 
@@ -306,19 +295,7 @@ def verify_intervals(*, root: Path = Path("."), labels: list[int] | None = None)
     if stored.get("source_report_sha256") != source_hash:
         raise EvidenceError("intervals report is not bound to the current final-test report")
     report = read_json(source_path)
-    _require_single_test_evaluation(report)
-    if labels is None:
-        from .config import config_from_dict
-        from .data import load_dataset
-
-        try:
-            config = config_from_dict(report.get("config"))
-        except (TypeError, ValueError) as error:
-            raise EvidenceError(
-                f"final report config does not match the typed experiment schema: {error}"
-            ) from error
-        bundle = load_dataset(allow_test=True, config=config.data)
-        labels = bundle.require_test().labels
+    labels = _interval_test_labels(report, labels)
     label_hash = sha256_labels(labels)
     if label_hash != report.get("test_label_sha256"):
         raise EvidenceError("test labels no longer match the final report")
@@ -360,12 +337,31 @@ def verify_intervals(*, root: Path = Path("."), labels: list[int] | None = None)
     }
 
 
-def _require_single_test_evaluation(report: dict[str, Any]) -> None:
+def _interval_test_labels(
+    report: dict[str, Any], labels: list[int] | None
+) -> list[int]:
+    """Check the final report's test budget before accessing test labels."""
+    from .data import load_dataset
+
     if report.get("test_evaluated") is not True or (
         type(report.get("test_evaluations_run")) is not int
         or report["test_evaluations_run"] != 1
     ):
         raise EvidenceError("intervals require exactly one frozen final-test evaluation")
+    try:
+        config = config_from_dict(report.get("config"))
+    except (TypeError, ValueError) as error:
+        raise EvidenceError(
+            f"final report config does not match the typed experiment schema: {error}"
+        ) from error
+    if config.test_evaluations_allowed != 1:
+        raise EvidenceError(
+            "intervals require a held-out test budget; this experiment is validation-only"
+        )
+    if labels is None:
+        bundle = load_dataset(allow_test=True, config=config.data)
+        return bundle.require_test().labels
+    return labels
 
 
 def _assert_tree(name: str, actual: Any, expected: Any) -> None:
