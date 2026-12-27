@@ -1382,6 +1382,39 @@ def test_final_report_verifies_against_its_own_logits(tmp_path) -> None:
     assert verified["macro_f1_delta"] > 0
 
 
+@pytest.mark.parametrize("labels", [None, LABELS], ids=["load-labels", "supplied-labels"])
+def test_final_report_rejects_validation_only_training(tmp_path, monkeypatch, labels) -> None:
+    config = replace(synthetic_config(), test_evaluations_allowed=0)
+    make_training_run(tmp_path, config=config)
+    build_frozen_selection(root=tmp_path, labels=LABELS)
+    make_final_report(tmp_path)
+
+    def refuse_load(**kwargs):
+        pytest.fail("validation-only verification attempted to load publisher test")
+
+    monkeypatch.setattr("loraforge.data.load_dataset", refuse_load)
+    with pytest.raises(
+        EvidenceError, match="training config allows zero publisher-test evaluations"
+    ):
+        verify_final_report(root=tmp_path, labels=labels, validation_labels=LABELS)
+
+
+@pytest.mark.parametrize("budget", [True, 1.0], ids=["boolean", "float"])
+def test_final_report_rejects_coerced_test_budget(tmp_path, monkeypatch, budget) -> None:
+    make_training_run(tmp_path)
+    build_frozen_selection(root=tmp_path, labels=LABELS)
+    report = make_final_report(tmp_path)
+    report["config"]["test_evaluations_allowed"] = budget
+    write_json(report, tmp_path / "outputs" / "final-test-report.json")
+
+    def refuse_load(**kwargs):
+        pytest.fail("verification attempted to load publisher test with a malformed budget")
+
+    monkeypatch.setattr("loraforge.data.load_dataset", refuse_load)
+    with pytest.raises(EvidenceError, match=r"final report config.*test_evaluations_allowed"):
+        verify_final_report(root=tmp_path, validation_labels=LABELS)
+
+
 @pytest.mark.parametrize(
     ("path", "message"),
     [

@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from .config import ExperimentConfig
+from .config import ExperimentConfig, config_from_dict
 from .data import Split
 from .metrics import evaluation_block, softmax
 from .provenance import (
@@ -470,6 +470,15 @@ def verify_final_report(
     ):
         raise EvidenceError("the final report must record exactly one test evaluation")
     training_report = read_json(root / TRAINING_REPORT)
+    config = training_report_config(training_report)
+    if config.test_evaluations_allowed != 1:
+        raise EvidenceError("the training config allows zero publisher-test evaluations")
+    try:
+        config_from_dict(report["config"])
+    except (TypeError, ValueError) as error:
+        raise EvidenceError(
+            f"final report config does not match the typed schema: {error}"
+        ) from error
     frozen = read_json(root / FROZEN_SELECTION)
     if frozen.get("test_evaluated") is not True:
         raise EvidenceError("frozen selection must record that the test budget was consumed")
@@ -506,13 +515,9 @@ def verify_final_report(
         if test_split.id_sha256() != report.get("test_row_ids_sha256"):
             raise EvidenceError("publisher-test row IDs do not match the final report")
     elif labels is None:
-        from .config import DataConfig
         from .data import load_dataset
 
-        bundle = load_dataset(
-            allow_test=True,
-            config=DataConfig(**training_report["config"]["data"]),
-        )
+        bundle = load_dataset(allow_test=True, config=config.data)
         test = bundle.require_test()
         labels = test.labels
         if test.id_sha256() != report.get("test_row_ids_sha256"):
