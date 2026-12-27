@@ -265,7 +265,11 @@ revision, selected epoch, complete adapter manifest, and experiment config to
 match the validated training and frozen-selection evidence. The publisher-test
 row count is always checked; when the verifier loads the pinned dataset, it also
 checks the ordered row-ID digest. The one-run counter must be an exact JSON
-integer, the frozen gate must record the same test-consumption timestamp as the
+integer. Final-report verification checks that the typed training configuration
+permits one publisher-test evaluation before loading data or accepting supplied
+test labels. It also validates the final report's copy of the configuration
+against the typed schema and requires it to match the training report.
+The frozen gate must record the same test-consumption timestamp as the
 final report, and every reported accuracy, macro-F1, and calibrated-ECE delta is
 re-derived from the two verified system blocks. Standalone temperatures and
 baseline-agreement scalars must remain finite JSON numbers; numeric strings or
