@@ -282,11 +282,12 @@ there is no artifact for a classical baseline or annotated error analysis, the
 card states that limitation instead of inserting a remembered estimate or an
 unsupported explanation. Before rendering, the generator runs reports-only
 training verification against publisher-train validation labels. Held-out
-numbers are quoted only when the final report's exact SHA-256 is bound by the
-tracked intervals evidence, so model-card generation never needs to reopen the
-publisher test split. Its public usage snippet also pins both the tokenizer and
-base-model loads to the exact model revision recorded by the run, so a later
-upstream default cannot silently change the adapter's inference base.
+numbers require a training config that permits one publisher-test evaluation,
+a matching final report with a typed config and the configured test row count,
+and intervals evidence that binds the final report's exact SHA-256. Model-card
+generation keeps the publisher test split locked. Its public usage snippet also
+pins tokenizer and base-model loads to the run's recorded model revision, so a
+later upstream default cannot silently change the adapter's inference base.
 Parameter counts and GPU identity are quoted only when the training report
 agrees with the separate pre-training QLoRA setup artifact. Adapter bytes are
 quoted only when the selected directory manifest matches the tracked release
