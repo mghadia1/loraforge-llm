@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from .config import config_from_dict
 from .provenance import EvidenceError, read_json, sha256_file
 
 
@@ -106,10 +107,25 @@ def _verified_release_adapter_size(
 
 def _final_report_for_run(root: Path, report: dict[str, Any]) -> dict[str, Any] | None:
     """Return only a held-out report that is statically bound to this training run."""
+    from .selection import training_report_config
+
     final_path = root / "outputs/final-test-report.json"
     if not final_path.exists():
         return None
+    config = training_report_config(report)
+    if config.test_evaluations_allowed != 1:
+        raise EvidenceError(
+            "the training config allows zero publisher-test evaluations; "
+            "refusing to quote a held-out result"
+        )
     final = read_json(final_path)
+    try:
+        config_from_dict(final.get("config"))
+    except (TypeError, ValueError) as error:
+        raise EvidenceError(
+            f"final report config does not match the typed schema: {error}"
+        ) from error
+
     expected = {
         "test_evaluated": True,
         "test_evaluations_run": 1,
@@ -128,8 +144,8 @@ def _final_report_for_run(root: Path, report: dict[str, Any]) -> dict[str, Any] 
             )
     if set(final.get("systems", {})) != {"base", "tuned"}:
         raise EvidenceError("final report must contain exactly the base and tuned systems")
-    if type(final.get("rows")) is not int or final["rows"] <= 0:
-        raise EvidenceError("final report row count must be a positive integer")
+    if type(final.get("rows")) is not int or final["rows"] != config.data.publisher_test_rows:
+        raise EvidenceError("final report row count must match the configured publisher-test size")
     return final
 
 

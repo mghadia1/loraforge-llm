@@ -26,10 +26,11 @@ def isolate_card_formatting_from_dataset_loading(monkeypatch):
     )
 
 
-def make_run(tmp_path, *, macro_f1=0.9360, rank=4, with_test=False):
+def make_run(tmp_path, *, macro_f1=0.9360, rank=4, with_test=False, test_budget=1):
     config = default_config().to_dict()
     config["lora"]["rank"] = rank
     config["lora"]["alpha"] = rank * 2
+    config["test_evaluations_allowed"] = test_budget
     adapter = tmp_path / "adapters" / "selected"
     adapter.mkdir(parents=True, exist_ok=True)
     (adapter / "adapter_config.json").write_text('{"r": 4}')
@@ -127,7 +128,7 @@ def make_run(tmp_path, *, macro_f1=0.9360, rank=4, with_test=False):
 
 
 def test_a_validation_only_run_refuses_to_quote_held_out_numbers(tmp_path) -> None:
-    make_run(tmp_path, with_test=False)
+    make_run(tmp_path, test_budget=0)
     card = build_model_card(root=tmp_path)
     assert "No held-out test result is reported" in card
     assert "held-out test (" not in card
@@ -140,6 +141,44 @@ def test_a_run_that_evaluated_test_reports_it(tmp_path) -> None:
     assert "held-out test (7,600 rows)" in card
     assert "0.9333" in card
     assert "evaluated **once**" in card
+
+
+def test_validation_only_card_rejects_a_hash_bound_final_report(tmp_path) -> None:
+    make_run(tmp_path, with_test=True, test_budget=0)
+
+    with pytest.raises(EvidenceError, match="zero publisher-test evaluations"):
+        build_model_card(root=tmp_path)
+
+
+@pytest.mark.parametrize("budget", [True, 1.0])
+def test_model_card_requires_a_typed_final_report_config(tmp_path, budget) -> None:
+    make_run(tmp_path, with_test=True)
+    final_path = tmp_path / "outputs" / "final-test-report.json"
+    final = json.loads(final_path.read_text())
+    final["config"]["test_evaluations_allowed"] = budget
+    write_json(final, final_path)
+    intervals_path = tmp_path / "outputs" / "test-intervals-v2.json"
+    intervals = json.loads(intervals_path.read_text())
+    intervals["source_report_sha256"] = sha256_file(final_path)
+    write_json(intervals, intervals_path)
+
+    with pytest.raises(EvidenceError, match="final report config.*test_evaluations_allowed"):
+        build_model_card(root=tmp_path)
+
+
+def test_model_card_requires_the_configured_publisher_test_row_count(tmp_path) -> None:
+    make_run(tmp_path, with_test=True)
+    final_path = tmp_path / "outputs" / "final-test-report.json"
+    final = json.loads(final_path.read_text())
+    final["rows"] -= 1
+    write_json(final, final_path)
+    intervals_path = tmp_path / "outputs" / "test-intervals-v2.json"
+    intervals = json.loads(intervals_path.read_text())
+    intervals["source_report_sha256"] = sha256_file(final_path)
+    write_json(intervals, intervals_path)
+
+    with pytest.raises(EvidenceError, match="row count.*publisher-test"):
+        build_model_card(root=tmp_path)
 
 
 def test_every_placeholder_is_filled(tmp_path) -> None:
