@@ -142,6 +142,10 @@ right-pads a batch: inputs with the pad ID, attention with `0`, labels with
 `-100`, so padding contributes nothing to the loss either. This is deliberately
 not an off-the-shelf SFT text path, which would compute loss over the prompt.
 
+LoRAForge seeds PyTorch from the experiment config immediately before PEFT
+initializes the adapter. The Trainer uses the same configured seed for training.
+Training reproducibility still depends on the hardware and library stack.
+
 The configured warmup ratio is passed through when the installed Transformers
 version supports it. On versions that accept only an integer warmup-step count,
 LoRAForge uses the same ceiling conversion as `TrainingArguments`, including

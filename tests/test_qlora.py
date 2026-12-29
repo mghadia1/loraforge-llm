@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import json
+import sys
+from dataclasses import replace
+from random import Random
+from types import SimpleNamespace
 
 import pytest
 
 from loraforge.config import default_config
 from loraforge.provenance import EvidenceError
-from loraforge.qlora import parameter_report, verify_saved_adapter_config
+from loraforge.qlora import attach_lora, parameter_report, verify_saved_adapter_config
 
 
 class Parameter:
@@ -27,6 +31,30 @@ class Model:
 
     def named_parameters(self):
         return self.values
+
+
+def test_adapter_initialization_uses_the_configured_seed(monkeypatch) -> None:
+    config = default_config()
+    rng = Random()
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(manual_seed=rng.seed))
+    monkeypatch.setitem(
+        sys.modules,
+        "peft",
+        SimpleNamespace(
+            LoraConfig=lambda **kwargs: kwargs,
+            prepare_model_for_kbit_training=lambda model, **kwargs: model,
+            get_peft_model=lambda model, peft_config: rng.random(),
+        ),
+    )
+
+    rng.seed(1)
+    first = attach_lora(object(), config)
+    rng.seed(2)
+    second = attach_lora(object(), config)
+    other_config = replace(config, data=replace(config.data, seed=config.data.seed + 1))
+
+    assert first == second == Random(config.data.seed).random()
+    assert attach_lora(object(), other_config) == Random(other_config.data.seed).random()
 
 
 def test_parameter_report_requires_only_lora_trainable() -> None:
