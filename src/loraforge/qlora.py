@@ -117,6 +117,7 @@ def verify_saved_adapter_config(
 
 
 def attach_lora(model, config: ExperimentConfig):
+    import torch
     from peft import LoraConfig as PeftLoraConfig
     from peft import get_peft_model, prepare_model_for_kbit_training
 
@@ -131,6 +132,8 @@ def attach_lora(model, config: ExperimentConfig):
         target_modules=list(config.lora.target_modules),
         task_type="CAUSAL_LM",
     )
+    # PEFT initializes LoRA A during attachment, before the Trainer seeds its run.
+    torch.manual_seed(config.data.seed)
     return get_peft_model(prepared, peft_config)
 
 
