@@ -177,10 +177,12 @@ hashes land in `outputs/training-report.json`.
 Future training reports use schema version 2. Immediately before optimizer
 training, the trainer writes `outputs/pretraining-manifest.json` with the typed
 config, resolved training arguments, audited parameter block, and environment,
-then retains that file's SHA-256 in memory for the final report. The manifest is
-never overwritten, and verification requires its hash and all copied controls
-to match. A mid-run or post-run edit therefore cannot turn a different GPU,
-package stack, config, or parameter audit into an apparently controlled run.
+then retains that file's SHA-256 in memory for the final report. The file is
+created exclusively, so if two runs reach this step in the same run root,
+only one can proceed to the optimizer. Verification requires its hash and all
+copied controls to match. A mid-run or post-run edit therefore cannot turn a
+different GPU, package stack, config, or parameter audit into an apparently
+controlled run.
 Verification also applies an exact typed schema to the environment, resolved
 training arguments, and parameter audit: package keys must be complete, CUDA
 fields must be internally consistent, protocol arguments must match the typed
