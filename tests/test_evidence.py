@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import loraforge.selection as selection_module
 from loraforge.config import DataConfig, default_config
 from loraforge.data import DatasetBundle, Example, Split
 from loraforge.final_test import (
@@ -392,6 +393,62 @@ def test_freezing_twice_is_refused(tmp_path) -> None:
     build_frozen_selection(root=tmp_path, labels=LABELS)
     with pytest.raises(EvidenceError, match="already frozen"):
         build_frozen_selection(root=tmp_path, labels=LABELS)
+
+
+def test_delayed_freeze_preserves_the_competing_consumed_gate(tmp_path, monkeypatch) -> None:
+    make_training_run(tmp_path)
+    target = tmp_path / FROZEN_SELECTION
+    original_verify = selection_module.verify_training_report
+
+    def verify_after_competing_freeze(*args, **kwargs):
+        with monkeypatch.context() as inner:
+            inner.setattr(selection_module, "verify_training_report", original_verify)
+            build_frozen_selection(root=tmp_path, labels=LABELS)
+        report = make_final_report(tmp_path)
+        write_completed_final_attempt(tmp_path, report)
+        return original_verify(*args, **kwargs)
+
+    monkeypatch.setattr(
+        selection_module, "verify_training_report", verify_after_competing_freeze
+    )
+    with pytest.raises(EvidenceError, match="already frozen"):
+        build_frozen_selection(root=tmp_path, labels=LABELS)
+
+    attempt = read_json(tmp_path / FINAL_ATTEMPT)
+    assert sha256_file(target) == attempt["frozen_selection_sha256"]
+    assert read_json(target)["test_evaluated"] is True
+
+
+def test_freezing_refuses_a_dangling_gate_symlink(tmp_path) -> None:
+    make_training_run(tmp_path)
+    target = tmp_path / FROZEN_SELECTION
+    missing = tmp_path / "missing.json"
+    target.symlink_to(missing)
+
+    with pytest.raises(EvidenceError, match="already frozen"):
+        build_frozen_selection(root=tmp_path, labels=LABELS)
+
+    assert target.is_symlink()
+    assert not missing.exists()
+
+
+def test_interrupted_freeze_write_leaves_no_gate_and_can_retry(tmp_path, monkeypatch) -> None:
+    make_training_run(tmp_path)
+    target = tmp_path / FROZEN_SELECTION
+    original_outputs = set(target.parent.iterdir())
+
+    def interrupt_write(payload, path):
+        path.write_text("{", encoding="utf-8")
+        raise OSError("simulated interrupted write")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(selection_module, "write_json", interrupt_write)
+        with pytest.raises(OSError, match="simulated interrupted write"):
+            build_frozen_selection(root=tmp_path, labels=LABELS)
+
+    assert set(target.parent.iterdir()) == original_outputs
+    frozen = build_frozen_selection(root=tmp_path, labels=LABELS)
+    assert read_json(target) == frozen
 
 
 def test_hand_edited_macro_f1_in_the_training_report_is_rejected(tmp_path) -> None:

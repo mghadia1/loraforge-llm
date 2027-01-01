@@ -312,9 +312,11 @@ underflow can never turn them into a false zero.
 
 `frozen-selection.json` is written before the test split is ever loaded. It
 pins the selected adapter, its hashes, the validation metrics, and the two
-validation-fitted temperatures. The final command refuses to run unless that
-file exists, refuses if the adapter's hash has changed since, refuses without an
-explicit confirmation string, and refuses to overwrite an existing final report.
+validation-fitted temperatures. The freeze command publishes the complete JSON
+in one filesystem operation. If another freeze has already published the gate,
+the later command stops and preserves the existing gate and its test status.
+The final command requires the gate, the unchanged adapter hash, and an explicit
+confirmation string. It refuses to overwrite an existing final report.
 Before GPU setup or publisher-test access, it validates the gate's exact schema
 and lifecycle timestamps, reloads publisher train only, and re-derives checkpoint
 selection, validation metrics, and both fitted temperatures. An edited or
