@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import numpy as np
@@ -612,8 +613,9 @@ def build_frozen_selection(
     """Fit both temperatures on validation only and write the pre-test gate file."""
     root = Path(root)
     target = root / FROZEN_SELECTION
-    if target.exists():
-        raise EvidenceError(f"{target} already exists; the selection is already frozen")
+    already_frozen = f"{target} already exists; the selection is already frozen"
+    if target.exists() or target.is_symlink():
+        raise EvidenceError(already_frozen)
     report = read_json(root / TRAINING_REPORT)
     if report.get("test_evaluated"):
         raise EvidenceError("training report claims test was evaluated; selection is not clean")
@@ -663,7 +665,14 @@ def build_frozen_selection(
             },
         },
     }
-    write_json(frozen, target)
+    with TemporaryDirectory(dir=target.parent, prefix=".freeze-selection-") as staging:
+        staged_gate = Path(staging) / target.name
+        write_json(frozen, staged_gate)
+        # A hard link publishes the complete JSON only if the gate path is vacant.
+        try:
+            target.hardlink_to(staged_gate)
+        except FileExistsError as error:
+            raise EvidenceError(already_frozen) from error
     return frozen
 
 
