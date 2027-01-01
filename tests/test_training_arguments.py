@@ -5,7 +5,12 @@ from dataclasses import replace
 import pytest
 
 from loraforge.config import default_config
-from loraforge.provenance import EvidenceError, read_json, sha256_file
+from loraforge.provenance import (
+    PRETRAINING_MANIFEST_PATH,
+    EvidenceError,
+    read_json,
+    sha256_file,
+)
 from loraforge.training import (
     capture_pretraining_manifest,
     refuse_existing_training_outputs,
@@ -121,6 +126,45 @@ def test_pretraining_manifest_is_written_once_and_hash_bound(
         capture_pretraining_manifest(
             default_config(), arguments, parameters, root=tmp_path
         )
+
+
+def test_pretraining_manifest_preserves_a_competing_capture(tmp_path, monkeypatch) -> None:
+    path = tmp_path / PRETRAINING_MANIFEST_PATH
+    config = default_config()
+    arguments = build(MODERN)
+    winning_parameters = {"trainable_parameters": 42}
+
+    def capture_competing_manifest() -> dict[str, str]:
+        monkeypatch.setattr(
+            "loraforge.training.environment", lambda: {"platform": "winner"}
+        )
+        capture_pretraining_manifest(config, arguments, winning_parameters, root=tmp_path)
+        return {"platform": "other"}
+
+    monkeypatch.setattr("loraforge.training.environment", capture_competing_manifest)
+
+    with pytest.raises(EvidenceError, match="already exists"):
+        capture_pretraining_manifest(
+            config, arguments, {"trainable_parameters": 84}, root=tmp_path
+        )
+
+    manifest = read_json(path)
+    assert manifest["parameters"] == winning_parameters
+    assert manifest["environment"] == {"platform": "winner"}
+
+
+def test_pretraining_manifest_refuses_a_broken_symlink(tmp_path, monkeypatch) -> None:
+    path = tmp_path / PRETRAINING_MANIFEST_PATH
+    target = tmp_path / "unwritten.json"
+    path.parent.mkdir()
+    path.symlink_to(target)
+    monkeypatch.setattr("loraforge.training.environment", lambda: {})
+
+    with pytest.raises(EvidenceError, match="already exists"):
+        capture_pretraining_manifest(default_config(), build(MODERN), {}, root=tmp_path)
+
+    assert path.is_symlink()
+    assert not target.exists()
 
 
 def test_trainer_diagnostics_use_json_null_for_non_finite_values() -> None:

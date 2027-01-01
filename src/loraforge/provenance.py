@@ -354,7 +354,7 @@ def load_logits(reference: dict[str, Any], *, root: Path = Path(".")) -> np.ndar
     return values
 
 
-def write_json(payload: dict[str, Any], path: Path) -> None:
+def write_json(payload: dict[str, Any], path: Path, *, exclusive: bool = False) -> None:
     try:
         serialized = json.dumps(payload, indent=2, allow_nan=False) + "\n"
     except (TypeError, ValueError) as error:
@@ -362,7 +362,8 @@ def write_json(payload: dict[str, Any], path: Path) -> None:
             f"refusing to write non-standard JSON evidence to {path}: {error}"
         ) from error
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(serialized, encoding="utf-8")
+    with path.open("x" if exclusive else "w", encoding="utf-8") as handle:
+        handle.write(serialized)
 
 
 def read_json(path: Path) -> dict[str, Any]:

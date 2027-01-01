@@ -48,11 +48,6 @@ def capture_pretraining_manifest(
     """Write the immutable controls captured before optimizer training starts."""
     root = Path(root)
     target = root / PRETRAINING_MANIFEST_PATH
-    if target.exists():
-        raise EvidenceError(
-            f"{target} already exists; move it aside before retraining so a prior "
-            "attempt's pre-training controls are never silently overwritten"
-        )
     manifest = {
         "schema_version": 1,
         "created_at_utc": utc_now(),
@@ -63,7 +58,12 @@ def capture_pretraining_manifest(
         "training_arguments": training_arguments,
         "parameters": parameters,
     }
-    write_json(manifest, target)
+    try:
+        write_json(manifest, target, exclusive=True)
+    except FileExistsError as error:
+        raise EvidenceError(
+            f"{target} already exists; use a fresh run root and preserve the prior attempt"
+        ) from error
     # JSON normalizes tuples such as target_modules to arrays. Keep the in-memory
     # values byte-semantically aligned with the artifact that will be verified.
     manifest = read_json(target)
